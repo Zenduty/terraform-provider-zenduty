@@ -46,14 +46,17 @@ resource "zenduty_alertrules" "example_alertrules" {
 
 ## Argument Reference
 
-* `team_id` (Required, Forces new resource) - The unique_id of the team to create the alert rule in.
+* `team_id` (Required) - The unique_id of the team the service belongs to. Changes in place when the service is moved to another team.
 * `service_id` (Required, Forces new resource) - The unique_id of the service to create the alert rule in.
 * `integration_id` (Required, Forces new resource) - The unique_id of the integration to create the alert rule in.
 * `description` (Required) - The description of the alert rule.
 * `rule_json` (Required)(string) - The rule json of the alert rule.You cannot construct the rule json in terraform as of now.One can construct the rule json in Zenduty's UI.Create an dummy alert rule in Zenduty and copy the rule_json from the UI.
-* `stop` (Optional)(bool) - Stop evaluating later alert rules when this rule matches. Defaults to `false`.
-* `rule_type` (Optional)(Number) - `0` requires all conditions to match, `1` requires any condition to match.
-* `position` (Optional)(Number) - Evaluation order of the rule. Assigned by the server when omitted.
+* `is_enabled` (Optional)(bool) - Whether the rule is evaluated. When unset, the rule keeps the value it has; new rules are enabled.
+* `stop` (Optional, Forces new resource)(bool) - Stop evaluating later alert rules when this rule matches. Defaults to `false`.
+* `rule_type` (Optional, Forces new resource)(Number) - `0` requires all conditions to match, `1` requires any condition to match.
+* `position` (Optional, Forces new resource)(Number) - Evaluation order of the rule. Assigned by the server when omitted.
+
+The API sets `stop`, `rule_type` and `position` only when a rule is created and ignores them on update, so changing one of them replaces the rule.
 * `conditions` (Optional) - Structured conditions evaluated against incoming alerts. (see [below for nested schema](#nestedblock--conditions))
 * `actions` (Optional) - The actions to be performed when the rule matches. (see [below for nested schema](#nestedblock--actions))
 

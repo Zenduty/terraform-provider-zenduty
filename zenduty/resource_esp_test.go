@@ -184,3 +184,73 @@ func TestFlattenEspItemIncludesPolicyFlags(t *testing.T) {
 		t.Errorf("rules were not flattened")
 	}
 }
+
+// The API rejects these at apply; the plan must reject them first.
+func TestEspRuleDelayValidation(t *testing.T) {
+	rules := func(delays ...int) []interface{} {
+		out := make([]interface{}, len(delays))
+		for i, delay := range delays {
+			out[i] = map[string]interface{}{"delay": delay}
+		}
+		return out
+	}
+	cases := []struct {
+		name    string
+		rules   []interface{}
+		wantErr string
+	}{
+		{"no rules", rules(), ""},
+		{"increasing from 0", rules(0, 5, 10), ""},
+		{"first rule not 0", rules(5, 10), "delay must be 0 for the first rule"},
+		{"repeated delay", rules(0, 5, 5), "must be greater than the previous rule's delay"},
+		{"decreasing delay", rules(0, 10, 5), "must be greater than the previous rule's delay"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cfg := map[string]interface{}{"name": "esp", "team_id": testEspTeamID, "rules": c.rules}
+			_, err := resourceEsp().Diff(context.Background(), nil, terraform.NewResourceConfigRaw(cfg), nil)
+			if c.wantErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected plan error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Fatalf("plan error = %v, want it to contain %q", err, c.wantErr)
+			}
+		})
+	}
+}
+
+// An unset move_to_next must not turn the API's default (true) off.
+func TestEspMoveToNextDefaultsToTrue(t *testing.T) {
+	r := resourceEsp()
+	for _, c := range []struct {
+		raw  map[string]interface{}
+		want bool
+	}{
+		{map[string]interface{}{}, true},
+		{map[string]interface{}{"move_to_next": false}, false},
+	} {
+		raw := map[string]interface{}{"name": "esp", "team_id": testEspTeamID}
+		for k, v := range c.raw {
+			raw[k] = v
+		}
+		esp, diags := CreateEsp(context.Background(), schema.TestResourceDataRaw(t, r.Schema, raw), nil)
+		if diags.HasError() {
+			t.Fatalf("unexpected error: %v", diags)
+		}
+		if esp.MoveToNext != c.want {
+			t.Errorf("config %v: move_to_next = %v, want %v", c.raw, esp.MoveToNext, c.want)
+		}
+	}
+}
+
+func TestEspSchemaRejectsUnknownTargetType(t *testing.T) {
+	cfg := map[string]interface{}{"name": "esp", "team_id": testEspTeamID, "rules": []interface{}{
+		map[string]interface{}{"delay": 0, "targets": []interface{}{map[string]interface{}{"target_type": 3, "target_id": testUsername}}},
+	}}
+	if diags := resourceEsp().Validate(terraform.NewResourceConfigRaw(cfg)); !diags.HasError() {
+		t.Fatal("expected a validation error for target_type = 3")
+	}
+}

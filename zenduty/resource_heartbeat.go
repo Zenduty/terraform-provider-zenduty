@@ -19,6 +19,17 @@ func resourceHeartbeat() *schema.Resource {
 		Importer: &schema.ResourceImporter{
 			State: resourceHeartbeatImporter,
 		},
+		// A rotation gives the heartbeat a new ping URL and email, so the plan
+		// must show them as not known yet instead of promising the old ones.
+		CustomizeDiff: func(ctx context.Context, diff *schema.ResourceDiff, m interface{}) error {
+			if diff.Id() == "" || !diff.HasChange("ping_key_rotation_trigger") {
+				return nil
+			}
+			if err := diff.SetNewComputed("ping_url"); err != nil {
+				return err
+			}
+			return diff.SetNewComputed("ping_email")
+		},
 		Schema: map[string]*schema.Schema{
 			"service_id": {
 				Type:             schema.TypeString,
@@ -75,6 +86,11 @@ func resourceHeartbeat() *schema.Resource {
 				Default:     "",
 				Description: "For email pings, only emails whose subject contains this text count as a ping.",
 			},
+			"ping_key_rotation_trigger": {
+				Type:        schema.TypeString,
+				Optional:    true,
+				Description: "Any value; changing it on an existing heartbeat rotates the ping key. The old ping_url and ping_email stop working at once and new ones are issued.",
+			},
 			"team_id": {
 				Type:     schema.TypeString,
 				Computed: true,
@@ -127,6 +143,11 @@ func resourceUpdateHeartbeat(ctx context.Context, d *schema.ResourceData, m inte
 	heartbeat.Service = ""
 	if _, err := apiclient.Heartbeats.UpdateHeartbeat(d.Id(), heartbeat); err != nil {
 		return diag.FromErr(err)
+	}
+	if d.HasChange("ping_key_rotation_trigger") {
+		if _, err := apiclient.Heartbeats.RotatePingKey(d.Id()); err != nil {
+			return diag.FromErr(err)
+		}
 	}
 	return resourceReadHeartbeat(ctx, d, m)
 }

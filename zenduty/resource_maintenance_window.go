@@ -56,6 +56,12 @@ func resourceMaintenanceWindow() *schema.Resource {
 				Type:     schema.TypeString,
 				Optional: true,
 			},
+			"maintenance_template": {
+				Type:             schema.TypeString,
+				Optional:         true,
+				ValidateDiagFunc: ValidateUUID(),
+				Description:      "unique_id of the maintenance template attached to the window. Removing it detaches the template.",
+			},
 			"services": {
 				Type:     schema.TypeList,
 				Required: true,
@@ -71,6 +77,8 @@ func resourceMaintenanceWindow() *schema.Resource {
 func ValidateMaintenanceWindow(Ctx context.Context, d *schema.ResourceData, m interface{}) (*client.MaintenanceWindow, diag.Diagnostics) {
 	newManintence := &client.MaintenanceWindow{}
 	services := d.Get("services").([]interface{})
+	template := d.Get("maintenance_template").(string)
+	newManintence.MaintenanceTemplate = &template
 
 	if v, ok := d.GetOk("name"); ok {
 		if v.(string) == "" {
@@ -203,11 +211,19 @@ func resourceReadManintenances(ctx context.Context, d *schema.ResourceData, m in
 	}
 	d.Set("name", maintenance.Name)
 	d.Set("repeat_interval", maintenance.RepeatInterval)
+	template := ""
+	if maintenance.MaintenanceTemplate != nil {
+		template = *maintenance.MaintenanceTemplate
+	}
+	d.Set("maintenance_template", template)
 	startTime, timeErr := createMaintenanceTimeFormat(maintenance.StartTime, maintenance.TimeZone)
 	endTime, endTimeErr := createMaintenanceTimeFormat(maintenance.EndTime, maintenance.TimeZone)
 	RepeatUntil, RepeatUntilErr := createMaintenanceTimeFormat(maintenance.RepeatUntil, maintenance.TimeZone)
 	if RepeatUntilErr == nil {
 		d.Set("repeat_until", RepeatUntil)
+	} else if maintenance.RepeatUntil == "" {
+		// the recurrence was cleared; do not keep the old end date in state
+		d.Set("repeat_until", "")
 	}
 
 	if timeErr == nil && endTimeErr == nil {

@@ -66,8 +66,10 @@ func resourceEsp() *schema.Resource {
 							Elem: &schema.Resource{
 								Schema: map[string]*schema.Schema{
 									"target_type": {
-										Type:     schema.TypeInt,
-										Optional: true,
+										Type:         schema.TypeInt,
+										Optional:     true,
+										ValidateFunc: validation.IntInSlice([]int{1, 2}),
+										Description:  "Type of the target: 1 (schedule) or 2 (user).",
 									},
 									"target_id": {
 										Type:     schema.TypeString,
@@ -91,6 +93,9 @@ func resourceEsp() *schema.Resource {
 			"move_to_next": {
 				Type:     schema.TypeBool,
 				Optional: true,
+				// the API and the dashboard default to true
+				Default:     true,
+				Description: "Move to the next rule when the current rule has nobody to notify. Defaults to true.",
 			},
 			"global_ep": {
 				Type:        schema.TypeBool,
@@ -129,7 +134,42 @@ func validateEspAssignmentSettings(strategy int, notifyRRAssigneeOnly bool) erro
 	return nil
 }
 
+// validateEspRuleDelays applies the API's rule: the first rule has delay 0 and
+// each later rule a strictly greater delay than the one before it.
+func validateEspRuleDelays(rules []interface{}) error {
+	previous := -1
+	for i, rule := range rules {
+		ruleMap, ok := rule.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		delay, _ := ruleMap["delay"].(int)
+		if i == 0 && delay != 0 {
+			return fmt.Errorf("rules[0]: delay must be 0 for the first rule, got %d", delay)
+		}
+		if delay <= previous {
+			return fmt.Errorf("rules[%d]: delay %d must be greater than the previous rule's delay %d", i, delay, previous)
+		}
+		previous = delay
+	}
+	return nil
+}
+
 func validateEspDiff(ctx context.Context, diff *schema.ResourceDiff, m interface{}) error {
+	// Values that are not known yet read as zero here and would report a
+	// bogus error; those cases are left to the apply-time checks.
+	if diff.NewValueKnown("rules") {
+		rules := diff.Get("rules").([]interface{})
+		known := true
+		for i := range rules {
+			known = known && diff.NewValueKnown(fmt.Sprintf("rules.%d.delay", i))
+		}
+		if known {
+			if err := validateEspRuleDelays(rules); err != nil {
+				return err
+			}
+		}
+	}
 	if !diff.NewValueKnown("assignee_strategy") || !diff.NewValueKnown("notify_round_robin_assignee_only") {
 		return nil
 	}
@@ -184,19 +224,16 @@ func CreateEsp(Ctx context.Context, d *schema.ResourceData, m interface{}) (*cli
 		return nil, diag.FromErr(err)
 	}
 	newEsp.AssignmentSettings = assignmentSettings
+	if err := validateEspRuleDelays(rules); err != nil {
+		return nil, diag.FromErr(err)
+	}
 	newEsp.Rules = make([]client.Rules, len(rules))
-	oldDelay := 0
 	for i, rule := range rules {
 
 		ruleMap := rule.(map[string]interface{})
 		newRule := client.Rules{}
 		if v, ok := ruleMap["delay"]; ok {
 			newRule.Delay = v.(int)
-			if newRule.Delay < oldDelay && i != 0 {
-				return nil, diag.Errorf("delay must be greater than previous %d should be greater than %d", newRule.Delay, oldDelay)
-			}
-			oldDelay = newRule.Delay
-
 		}
 		// Check if position was explicitly set by user
 		if v, exists := ruleMap["position"]; exists && v != nil {

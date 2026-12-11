@@ -23,9 +23,10 @@ func resourceServiceMaintenanceWindow() *schema.Resource {
 		Description: "A maintenance window on a single service.",
 		Schema: map[string]*schema.Schema{
 			"team_id": {
-				Type:             schema.TypeString,
-				Required:         true,
-				ForceNew:         true,
+				Type:     schema.TypeString,
+				Required: true,
+				// not ForceNew: the team is only part of the address, and a service
+				// (with everything under it) can move to another team
 				ValidateDiagFunc: ValidateUUID(),
 			},
 			"service_id": {

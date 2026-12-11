@@ -20,8 +20,6 @@ resource "zenduty_incidents" "incident1"{
     title = ""
     summary = ""
     service = ""
-    user= ""
-    escalation_policy=""
 
 }
 
@@ -29,30 +27,30 @@ resource "zenduty_incidents" "incident1"{
 
 ## Argument Reference
 
-All of the fields below except `status` and `urgency` force a new incident when
-changed, since the API does not allow editing them after creation.
+`service` and `incident_type_id` force a new incident when changed, since the
+API sets them only at creation. Everything else is edited in place.
 
-* `title` (Required, Forces new resource) - The title of the incident.
-* `summary` (Required, Forces new resource) - The summary of the incident.
+* `title` (Required) - The title of the incident.
+* `summary` (Required) - The summary of the incident.
 * `service` (Required, Forces new resource) - Unique_ID of the service.
-* `user` (Required, Forces new resource) - Username of the user creating the incident. The API never returns this field, so it stays empty on imported incidents.
-* `escalation_policy` (Required, Forces new resource) - unique_id of the escalation policy.
-
-## DataTypes 
-### Required
-- **escalation_policy** (String)
-- **service** (String)
-- **summary** (String)
-- **title** (String)
-- **user** (String)
-
-### Optional
-
-- **status** (Number)
-- **urgency** (Number)
-
+* `escalation_policy` (Optional) - unique_id of the escalation policy. Defaults to the escalation policy of the service. Changing it on an open incident re-escalates through the new policy.
 * `status` (Optional) (Number) -  values are `1` triggered, `2` to acknowledge, `3` to resolve
 * `urgency` (Optional) (Number) - values are `0` for low, `1` for high. Defaults to the service's urgency.
+* `assigned_to` (Optional) - Username of the user the incident is assigned to. When unset, the assignee is left to escalation.
+* `team_priority` (Optional) - unique_id of the team priority. Defaults to the priority of the service.
+* `sla` (Optional) - unique_id of the SLA. Defaults to the SLA of the service.
+* `incident_type_id` (Optional, Forces new resource) - unique_id of the incident type.
+* `custom_fields` (Optional) - JSON object of custom field keys (the `field_key` of `zenduty_incident_custom_field`) to values, e.g. `jsonencode({ (zenduty_incident_custom_field.region.field_key) = "eu" })`. On an existing incident the values are merged in: fields that are not named keep their value.
+* `tags` (Optional) - unique_ids of the team tags on the incident. When unset, the incident's tags are left untouched; when set, the list is authoritative.
+* `user` (Optional, Deprecated) - Ignored by the API: an incident is created by the owner of the API token. Remove this argument.
+
+`escalation_policy`, `assigned_to`, `team_priority`, `sla`, `custom_fields` and `tags`
+keep the value the incident has when they are removed from the configuration.
+
+## Attributes Reference
+
+* `id` - The incident number.
+* `unique_id` - The unique_id of the incident, e.g. to link it to a `zenduty_post_incident_tasks`.
 
 **Note**: Zenduty has no incident-delete endpoint. Destroying a `zenduty_incidents`
 resource removes it from Terraform state only; the incident itself is untouched.

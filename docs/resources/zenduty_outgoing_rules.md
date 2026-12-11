@@ -43,7 +43,7 @@ resource "zenduty_outgoing_rules" "example_outgoingrules" {
 
 ## Argument Reference
 
-* `team_id` (Required) - The unique_id of the team to create the alert rule in.
+* `team_id` (Required) - The unique_id of the team to create the alert rule in. Changes in place when the service is moved to another team.
 * `service_id` (Required) - The unique_id of the service to create the alert rule in.
 * `integration_id` (Required) - The unique_id of the integration to create the alert rule in.
 * `rule_json` (Required)(string) - The rule json of the alert rule.You cannot construct the rule json in terraform as of now.One can construct the rule json in Zenduty's UI.Create an outgoing rule in Zenduty and copy the rule_json from the UI.

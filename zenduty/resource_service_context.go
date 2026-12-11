@@ -14,16 +14,20 @@ func resourceServiceContext() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: resourceCreateServiceContext,
 		ReadContext:   resourceReadServiceContext,
+		// only team_id changes in place, when the service moves to another
+		// team; there is nothing to send, the link is just read at its new address
+		UpdateContext: resourceReadServiceContext,
 		DeleteContext: resourceDeleteServiceContext,
 		Importer: &schema.ResourceImporter{
 			State: resourceServiceContextImporter,
 		},
-		Description: "Links a context integration to a service. Every attribute forces a new resource; the API has no update.",
+		Description: "Links a context integration to a service. The API has no update, so service_id and integration force a new resource.",
 		Schema: map[string]*schema.Schema{
 			"team_id": {
-				Type:             schema.TypeString,
-				Required:         true,
-				ForceNew:         true,
+				Type:     schema.TypeString,
+				Required: true,
+				// not ForceNew: the team is only part of the address, and a service
+				// (with everything under it) can move to another team
 				ValidateDiagFunc: ValidateUUID(),
 			},
 			"service_id": {

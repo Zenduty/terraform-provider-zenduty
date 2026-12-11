@@ -44,7 +44,7 @@ resource "zenduty_integrations" "exampleintegration" {
 ```
 ## Argument Reference
 * `name` (Required) - The name of the integration.
-* `team_id` (Required)- The Unique_ID of the team to which the integration belongs.
+* `team_id` (Required)- The Unique_ID of the team to which the integration belongs. Changes in place when the service is moved to another team.
 * `service_id` (Required)- The Unique_ID of the service to which the integration belongs.
 * `summary` (Required)- The summary for the integration.
 * `application` (Required)- The application id you want to be integrated.

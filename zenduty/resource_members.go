@@ -32,6 +32,8 @@ func resourceMembers() *schema.Resource {
 			"user": {
 				Type:     schema.TypeString,
 				Required: true,
+				// the API rejects an update that names a different user
+				ForceNew: true,
 			},
 			"role": {
 				Type:     schema.TypeInt,

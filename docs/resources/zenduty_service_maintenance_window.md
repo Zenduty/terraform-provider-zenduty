@@ -25,7 +25,7 @@ resource "zenduty_service_maintenance_window" "patching" {
 
 ## Argument Reference
 
-* `team_id` (Required, Forces new resource) - The unique_id of the team.
+* `team_id` (Required) - The unique_id of the team. Changes in place when the service is moved to another team.
 * `service_id` (Required, Forces new resource) - The unique_id of the service.
 * `name` (Required) - Name of the window.
 * `start_time` (Required) - Start as `YYYY-MM-DD HH:MM` in `timezone`.

@@ -47,26 +47,37 @@ func resourceWebhookConfiguration() *schema.Resource {
 				Type:        schema.TypeString,
 				Optional:    true,
 				Sensitive:   true,
-				Description: "Secret used to sign deliveries. The API never returns it, so the configured value is kept as-is in state.",
+				Description: "Secret used to sign deliveries. The API never returns it, so the configured value is kept as-is in state. It is sent only when it changes; removing it from the configuration clears it.",
 			},
 			"api_key": {
 				Type:        schema.TypeString,
 				Optional:    true,
 				Sensitive:   true,
-				Description: "API key sent with deliveries. The API never returns it, so the configured value is kept as-is in state.",
+				Description: "API key sent with deliveries. The API never returns it, so the configured value is kept as-is in state. It is sent only when it changes; removing it from the configuration clears it.",
 			},
 		},
 	}
 }
 
+// expandWebhookConfiguration sends a secret only when it changed. The API
+// masks secrets on read, so state holds just what the configuration set, and
+// sending an unchanged empty value would wipe a secret set outside Terraform
+// (in the dashboard, or before an import).
 func expandWebhookConfiguration(d *schema.ResourceData) *client.WebhookConfiguration {
-	return &client.WebhookConfiguration{
-		URL:           d.Get("url").(string),
-		Event:         expandStringSet(d.Get("event")),
-		Filter:        d.Get("filter").(string),
-		AuthSecretKey: d.Get("auth_secret_key").(string),
-		APIKey:        d.Get("api_key").(string),
+	config := &client.WebhookConfiguration{
+		URL:    d.Get("url").(string),
+		Event:  expandStringSet(d.Get("event")),
+		Filter: d.Get("filter").(string),
 	}
+	if d.HasChange("auth_secret_key") {
+		v := d.Get("auth_secret_key").(string)
+		config.AuthSecretKey = &v
+	}
+	if d.HasChange("api_key") {
+		v := d.Get("api_key").(string)
+		config.APIKey = &v
+	}
+	return config
 }
 
 func resourceCreateWebhookConfiguration(ctx context.Context, d *schema.ResourceData, m interface{}) diag.Diagnostics {

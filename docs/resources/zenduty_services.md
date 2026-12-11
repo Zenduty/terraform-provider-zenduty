@@ -40,7 +40,7 @@ resource "zenduty_services" "exampleservice" {
 ## Argument Reference
 
 * `name` (Required) - Name of the service (unique) 
-* `team_id` (Required, Forces new resource) - Unique id of the team where the service will be created. Changing it on an existing service is rejected at plan time; see [Moving a Service to Another Team](#moving-a-service-to-another-team).
+* `team_id` (Required) - Unique id of the team the service belongs to. Changing it on an existing service moves the service to that team; see [Moving a Service to Another Team](#moving-a-service-to-another-team).
 * `escalation_policy` (Required) - Unique id of the escalation policy to be used by the service
 * `description` (Optional) - Description of the service 
 * `summary` (Optional) - Summary of the service
@@ -50,7 +50,28 @@ resource "zenduty_services" "exampleservice" {
 * `task_template` (Optional) - The task template value for the service.
 * `team_priority` (Optional) - The team priority value for the service.
 * `auto_resolve_timeout` (Optional) - Seconds after which open incidents auto-resolve. `0` disables auto-resolution.
-* `acknowledgement_timeout` (Optional) - Seconds after which unacknowledged incidents re-trigger. `0` disables the timeout; the backend requires at least 600 seconds when enabled.
+* `acknowledgement_timeout` (Optional) - Seconds after which unacknowledged incidents re-trigger. `0` disables the timeout and `-1` never re-triggers; the backend requires at least 600 seconds otherwise.
+* `acknowledgement_timeout_rules` (Optional) - Acknowledgement timeouts for incidents of one urgency or one team priority, used instead of `acknowledgement_timeout` for them. With no block, the rules the service already has are left untouched; with one or more, the list is authoritative. All rules must use the same `mode`. Each block takes:
+  * `mode` (Required) - `urgency` or `priority`.
+  * `urgency` (Optional)(Number) - For mode `urgency`: `0` (low, the default) or `1` (high).
+  * `team_priority` (Optional) - For mode `priority`: the unique_id of the team priority.
+  * `timeout` (Required)(Number) - Seconds after which unacknowledged incidents re-trigger, or `-1` to never re-trigger.
+
+```hcl
+resource "zenduty_services" "payments" {
+  name              = "payments"
+  team_id           = zenduty_teams.ops.id
+  escalation_policy = zenduty_esp.ops.id
+
+  # never re-trigger by default, re-trigger high-urgency incidents after 15 minutes
+  acknowledgement_timeout = -1
+  acknowledgement_timeout_rules {
+    mode    = "urgency"
+    urgency = 1
+    timeout = 900
+  }
+}
+```
 
 
 ## Attributes Reference
@@ -64,14 +85,16 @@ The following attributes are exported:
 
 ## Moving a Service to Another Team
 
-Terraform does not move services between teams. If `team_id` on an existing service differs from state, the plan fails with an error that shows the two values and the import command below; Terraform never replaces the service on its own.
+Changing `team_id` on an existing service moves it to that team in place. The service keeps its unique_id and its integrations keep their integration keys.
 
-If a service was moved to another team from the Zenduty console, the next refresh reads it under the old team, gets a 404 and removes it and its service-scoped resources (`zenduty_integrations`, `zenduty_alertrules`, `zenduty_outgoing_rules`, `zenduty_alert_grouping_policy`) from state. Do not apply at that point: Terraform would recreate a duplicate service in the old team. Instead:
+In the same change:
 
-1. Update `team_id` on the service and on each service-scoped resource to the new team, and point `escalation_policy`, `sla`, `team_priority` and `task_template` at objects in the new team (the move replaced or cleared them).
-2. Remove the stale entries from state if the refresh has not already done so: `terraform state rm zenduty_services.<name>` and the same for its service-scoped resources.
-3. Import each resource under the new team, e.g. `terraform import zenduty_services.<name> <new_team_id>/<service_id>` and `terraform import zenduty_alert_grouping_policy.<name> <new_team_id>/<service_id>/<policy_id>`. The unique ids do not change on a move.
-4. Run `terraform plan`; it should be clean apart from settings the move changed.
+1. Point `escalation_policy` at an escalation policy of the new team (required), and `sla`, `team_priority` and `task_template` at objects of the new team, or remove them; the move clears the ones it is not given.
+2. Change `team_id` on the resources under the service (`zenduty_integrations`, `zenduty_alertrules`, `zenduty_outgoing_rules`, `zenduty_alert_grouping_policy`, `zenduty_service_context`, `zenduty_service_maintenance_window`). They are updated in place, not replaced. Derive their `team_id` from the service (`team_id = zenduty_services.<name>.team_id`) so that Terraform moves the service first.
+
+The move removes what the service used from the old team and cannot keep: acknowledgement timeout rules by priority, alert rule actions that point at the old team's escalation policies, schedules, SLAs, priorities or task templates, and the service's place in the old team's maintenance windows and workflows. Run `terraform plan` afterwards and re-add what it reports as changed.
+
+If a service was moved from the Zenduty console instead, the next refresh reads it under the old team, gets a 404 and removes it and the resources under it from state. Do not apply at that point: Terraform would create a duplicate service in the old team. Update `team_id` and the team-scoped references in the configuration, then import each resource under the new team, e.g. `terraform import zenduty_services.<name> <new_team_id>/<service_id>`.
 
 ## Import
 

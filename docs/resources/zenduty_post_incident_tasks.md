@@ -32,10 +32,12 @@ resource "zenduty_post_incident_tasks" "demotask" {
 
 * `team_id` - (Required) The unique_id of team.
 * `title` - (Required) The title of the task.
-* `description`  - (Required) The description of the task.
+* `description`  - (Optional) The description of the task.
 * `status` - (Optional) the status of the task choices are `0` is To-Do,`1` is In-Progress, `2`- Done
 * `due_in_time` - (Optional) The due time of the task in format YYYY-MM-DD HH:MM.
-* `assigned_to` - (Optional) username of the user to assign the task
+* `assigned_to` - (Optional) username of the user to assign the task. Removing it unassigns the task.
+* `incidents` - (Optional) unique_ids of the incidents linked to the task (the `unique_id` of `zenduty_incidents`, not the incident number). When unset, the task's links are left untouched; when set, the list is authoritative and `[]` removes every link.
+* `postmortems` - (Optional) unique_ids of the postmortems linked to the task. When unset, the task's links are left untouched; when set, the list is authoritative and `[]` removes every link.
 ## Attributes Reference
 
 The following attributes are exported:
