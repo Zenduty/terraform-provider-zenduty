@@ -30,6 +30,7 @@ func Provider() *schema.Provider {
 			"zenduty_services":                     resourceServices(),
 			"zenduty_integrations":                 resourceIntegrations(),
 			"zenduty_schedules":                    resourceSchedules(),
+			"zenduty_schedule_override":            resourceScheduleOverride(),
 			"zenduty_esp":                          resourceEsp(),
 			"zenduty_incidents":                    resourceIncidents(),
 			"zenduty_invite":                       resourceInvite(),
@@ -62,6 +63,12 @@ func Provider() *schema.Provider {
 			"zenduty_incident_type":                resourceIncidentType(),
 			"zenduty_user_forwarding_rule":         resourceUserForwardingRule(),
 			"zenduty_workflow":                     resourceWorkflow(),
+			"zenduty_notification_rule_template":   resourceNotificationRuleTemplate(),
+			"zenduty_restricted_email_domain":      resourceRestrictedEmailDomain(),
+			"zenduty_team_stakeholder_template":    resourceTeamStakeholderTemplate(),
+			"zenduty_postmortem_template":          resourcePostmortemTemplate(),
+			"zenduty_postmortem_field":             resourcePostmortemField(),
+			"zenduty_postmortem_required_field":    resourcePostmortemRequiredField(),
 		},
 
 		DataSourcesMap: map[string]*schema.Resource{

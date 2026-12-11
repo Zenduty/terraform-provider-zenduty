@@ -48,6 +48,14 @@ func resourceSchedules() *schema.Resource {
 				Required: true,
 				ForceNew: true,
 			},
+			"shift_time_in_dst": {
+				Type:     schema.TypeBool,
+				Optional: true,
+				// Computed: when unset the schedule keeps the value it has
+				// (the API turns it on for new schedules).
+				Computed:    true,
+				Description: "Shift handoff times with daylight-saving changes in time_zone. When unset, the schedule's current value is kept; new schedules have it on.",
+			},
 			"layers": &schema.Schema{
 				Type:     schema.TypeList,
 				Optional: true,
@@ -150,6 +158,12 @@ func resourceSchedules() *schema.Resource {
 							Type:             schema.TypeString,
 							Required:         true,
 							ValidateDiagFunc: ValidateUserName(),
+						},
+						"schedule_layer": {
+							Type:             schema.TypeString,
+							Optional:         true,
+							ValidateDiagFunc: ValidateUUID(),
+							Description:      "unique_id of the layer the override is limited to. When unset the override covers the whole schedule. A layer of this same resource cannot be referenced here; use zenduty_schedule_override for that.",
 						},
 					},
 				},
@@ -258,18 +272,6 @@ func carryUniqueIDs(prior, planned []interface{}, key func(map[string]interface{
 		}
 	}
 	return ids
-}
-
-// overridesConfigured reports whether the configuration has any overrides
-// block. With none, the schedule's overrides are not managed by this resource.
-func overridesConfigured(d *schema.ResourceData) bool {
-	raw := d.GetRawConfig()
-	if raw.IsNull() || !raw.IsKnown() {
-		// no raw configuration (unit tests): go by the planned value
-		return len(d.Get("overrides").([]interface{})) > 0
-	}
-	overrides := raw.GetAttr("overrides")
-	return overrides.IsKnown() && !overrides.IsNull() && overrides.LengthInt() > 0
 }
 
 func buildScheduleLayerRescrition(newLayer *client.CreateLayers, layerMap map[string]interface{}, d *schema.ResourceData) ([]client.Restrictions, diag.Diagnostics) {
@@ -429,6 +431,10 @@ func buildScheduleOverride(newSchedule *client.CreateSchedule, d *schema.Resourc
 
 			newOverride.User = v.(string)
 		}
+		// always sent: an empty value turns a layer override back into a
+		// schedule-wide one
+		layer, _ := override["schedule_layer"].(string)
+		newOverride.ScheduleLayer = &layer
 		Overrides[o] = newOverride
 	}
 	return Overrides, nil
@@ -467,6 +473,8 @@ func createSchedule(Ctx context.Context, d *schema.ResourceData, m interface{}) 
 		newSchedule.Team = v.(string)
 
 	}
+
+	newSchedule.ShiftTimeInDST = configuredBool(d, "shift_time_in_dst")
 
 	Layers, layerErr := buildScheduleLayer(Ctx, d, newSchedule.TimeZone)
 	if layerErr != nil {
@@ -512,7 +520,7 @@ func resourceUpdateSchedule(Ctx context.Context, d *schema.ResourceData, m inter
 	if createError != nil {
 		return createError
 	}
-	if !overridesConfigured(d) {
+	if !blocksConfigured(d, "overrides") {
 		// The API removes every override missing from the payload, so the
 		// ones this resource does not manage are sent back as they are now.
 		current, err := apiclient.Schedules.GetScheduleByID(teamID, id)
@@ -520,6 +528,10 @@ func resourceUpdateSchedule(Ctx context.Context, d *schema.ResourceData, m inter
 			return diag.FromErr(err)
 		}
 		newSchedule.Overrides = append([]client.Overrides{}, current.Overrides...)
+		for i := range newSchedule.Overrides {
+			// left out, so each override keeps the layer it is stored with
+			newSchedule.Overrides[i].ScheduleLayer = nil
+		}
 	}
 	_, err := apiclient.Schedules.UpdateScheduleByID(teamID, id, newSchedule)
 	if err != nil {
@@ -562,6 +574,7 @@ func resourceReadSchedule(Ctx context.Context, d *schema.ResourceData, m interfa
 	d.Set("description", service.Description)
 	d.Set("time_zone", service.TimeZone)
 	d.Set("team_id", service.Team)
+	d.Set("shift_time_in_dst", service.ShiftTimeInDST)
 	if err := d.Set("layers", flattenLayer(service.TimeZone, service.Layers)); err != nil {
 		return diag.FromErr(err)
 	}
@@ -634,12 +647,17 @@ func flattenScheduleOverrides(TimeZone string, overrides []client.Overrides) []m
 
 	var overrideList []map[string]interface{}
 	for _, override := range overrides {
+		layer := ""
+		if override.ScheduleLayer != nil {
+			layer = *override.ScheduleLayer
+		}
 		overrideList = append(overrideList, map[string]interface{}{
-			"name":       override.Name,
-			"unique_id":  override.UniqueID,
-			"start_time": createScheduleLayerTimeFormat(override.StartTime, TimeZone),
-			"end_time":   createScheduleLayerTimeFormat(override.EndTime, TimeZone),
-			"user":       override.User,
+			"name":           override.Name,
+			"unique_id":      override.UniqueID,
+			"start_time":     createScheduleLayerTimeFormat(override.StartTime, TimeZone),
+			"end_time":       createScheduleLayerTimeFormat(override.EndTime, TimeZone),
+			"user":           override.User,
+			"schedule_layer": layer,
 		})
 	}
 

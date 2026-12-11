@@ -19,7 +19,7 @@ resource "zenduty_service_context" "runbooks" {
 
 ## Argument Reference
 
-* `team_id` (Required, Forces new resource) - The unique_id of the team.
+* `team_id` (Required) - The unique_id of the team. Changes in place when the service is moved to another team.
 * `service_id` (Required, Forces new resource) - The unique_id of the service.
 * `integration` (Required, Forces new resource) - The unique_id of the context integration. A service can link each integration once.
 

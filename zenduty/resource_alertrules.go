@@ -36,9 +36,10 @@ func resourceAlertRules() *schema.Resource {
 				DiffSuppressFunc: suppressEquivalentJSONDiffs,
 			},
 			"team_id": {
-				Type:             schema.TypeString,
-				Required:         true,
-				ForceNew:         true,
+				Type:     schema.TypeString,
+				Required: true,
+				// not ForceNew: the team is only part of the address, and a service
+				// (with everything under it) can move to another team
 				ValidateDiagFunc: ValidateUUID(),
 			},
 			"service_id": {
@@ -77,6 +78,15 @@ func resourceAlertRules() *schema.Resource {
 				Computed:    true,
 				ForceNew:    true,
 				Description: "Position of the rule. Changing it replaces the rule.",
+			},
+			"is_enabled": {
+				Type:     schema.TypeBool,
+				Optional: true,
+				// Computed: when unset the rule keeps the value it has (new
+				// rules are enabled), so a rule switched off in the dashboard
+				// is not switched back on.
+				Computed:    true,
+				Description: "Whether the rule is evaluated. When unset, the rule's current value is kept; new rules are enabled.",
 			},
 			"conditions": {
 				Type:     schema.TypeList,
@@ -314,6 +324,7 @@ func ValidateAncCreateAlertRules(Ctx context.Context, d *schema.ResourceData, m 
 	if !isJSONString(newAlertRule.RuleJSON) {
 		return nil, diag.FromErr(errors.New("rule_json is not valid JSON"))
 	}
+	newAlertRule.IsEnabled = configuredBool(d, "is_enabled")
 	newAlertRule.Stop = d.Get("stop").(bool)
 	newAlertRule.RuleType = d.Get("rule_type").(int)
 	newAlertRule.Position = d.Get("position").(int)
@@ -411,6 +422,9 @@ func resourceReadAlertRules(Ctx context.Context, d *schema.ResourceData, m inter
 	d.Set("stop", rule.Stop)
 	d.Set("rule_type", rule.RuleType)
 	d.Set("position", rule.Position)
+	if rule.IsEnabled != nil {
+		d.Set("is_enabled", *rule.IsEnabled)
+	}
 
 	return diags
 }

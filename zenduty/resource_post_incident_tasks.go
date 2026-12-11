@@ -61,8 +61,55 @@ func resourcePostIncidentTasks() *schema.Resource {
 				Type:     schema.TypeString,
 				Computed: true,
 			},
+			// Computed as well as Optional: with the attribute unset, links
+			// made elsewhere (for example in the dashboard) are left alone.
+			"incidents": {
+				Type:        schema.TypeSet,
+				Optional:    true,
+				Computed:    true,
+				Elem:        &schema.Schema{Type: schema.TypeString},
+				Description: "unique_ids of the incidents linked to the task. When unset, the task's links are left untouched; when set, the list is authoritative ([] removes every link).",
+			},
+			"postmortems": {
+				Type:        schema.TypeSet,
+				Optional:    true,
+				Computed:    true,
+				Elem:        &schema.Schema{Type: schema.TypeString},
+				Description: "unique_ids of the postmortems linked to the task. When unset, the task's links are left untouched; when set, the list is authoritative ([] removes every link).",
+			},
 		},
 	}
+}
+
+// postIncidentTaskLinkKinds maps the link attributes to their API collection.
+var postIncidentTaskLinkKinds = map[string]string{
+	"incidents":   client.PostIncidentTaskIncidents,
+	"postmortems": client.PostIncidentTaskPostmortems,
+}
+
+// syncPostIncidentTaskLinks makes the task's links of one kind match want.
+func syncPostIncidentTaskLinks(apiclient *client.Client, team, task, kind string, want *schema.Set) error {
+	links, err := apiclient.PostIncidentTask.GetPostIncidentTaskLinks(team, task, kind)
+	if err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for _, link := range links {
+		have[link.Target()] = true
+		if !want.Contains(link.Target()) {
+			if err := apiclient.PostIncidentTask.DeletePostIncidentTaskLink(team, task, kind, link.UniqueID); err != nil {
+				return err
+			}
+		}
+	}
+	for _, target := range want.List() {
+		if !have[target.(string)] {
+			if _, err := apiclient.PostIncidentTask.CreatePostIncidentTaskLink(team, task, kind, target.(string)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func parseDueInTime(timestamp string) string {
@@ -132,6 +179,13 @@ func resourceCreatePostIncidentTasks(Ctx context.Context, d *schema.ResourceData
 	}
 
 	d.SetId(incidenttask.UniqueID)
+	for attr, kind := range postIncidentTaskLinkKinds {
+		if want := d.Get(attr).(*schema.Set); want.Len() > 0 {
+			if err := syncPostIncidentTaskLinks(apiclient, teamID, d.Id(), kind, want); err != nil {
+				return diag.FromErr(err)
+			}
+		}
+	}
 
 	return diags
 }
@@ -153,6 +207,13 @@ func resourceUpdatePostIncidentTasks(Ctx context.Context, d *schema.ResourceData
 	_, err := apiclient.PostIncidentTask.UpdatePostIncidentTaskByID(teamID, id, task)
 	if err != nil {
 		return diag.FromErr(err)
+	}
+	for attr, kind := range postIncidentTaskLinkKinds {
+		if d.HasChange(attr) {
+			if err := syncPostIncidentTaskLinks(apiclient, teamID, id, kind, d.Get(attr).(*schema.Set)); err != nil {
+				return diag.FromErr(err)
+			}
+		}
 	}
 	return resourceReadPostIncidentTasks(Ctx, d, m)
 }
@@ -197,6 +258,17 @@ func resourceReadPostIncidentTasks(Ctx context.Context, d *schema.ResourceData, 
 	}
 	d.Set("creation_date", postincidenttask.CreationDate)
 	d.Set("unique_id", postincidenttask.UniqueID)
+	for attr, kind := range postIncidentTaskLinkKinds {
+		links, err := apiclient.PostIncidentTask.GetPostIncidentTaskLinks(teamID, id, kind)
+		if err != nil {
+			return diag.FromErr(err)
+		}
+		targets := make([]string, 0, len(links))
+		for _, link := range links {
+			targets = append(targets, link.Target())
+		}
+		d.Set(attr, targets)
+	}
 
 	return diags
 }

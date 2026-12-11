@@ -20,23 +20,52 @@ const (
 	collationContentBased = 3
 )
 
-// Terraform cannot move a service between teams; a team_id change on an
-// existing service is an error pointing at state rm + import.
-func rejectServiceTeamChange(ctx context.Context, diff *schema.ResourceDiff, m interface{}) error {
-	if diff.Id() == "" || !diff.HasChange("team_id") {
+// Service acknowledgement timeout rule modes.
+const (
+	ackRuleModeUrgency  = "urgency"
+	ackRuleModePriority = "priority"
+)
+
+// validateServiceAckTimeoutRules applies the API's rules at plan time: every
+// rule uses the same mode, a priority rule names a priority, and no urgency
+// or priority has two rules.
+func validateServiceAckTimeoutRules(ctx context.Context, diff *schema.ResourceDiff, m interface{}) error {
+	if !diff.NewValueKnown("acknowledgement_timeout_rules") {
 		return nil
 	}
-	oldTeam, newTeam := diff.GetChange("team_id")
-	newTeamText := fmt.Sprint(newTeam)
-	if !diff.NewValueKnown("team_id") {
-		newTeamText = "(known after apply)"
+	rules := diff.Get("acknowledgement_timeout_rules").([]interface{})
+	seen := map[string]bool{}
+	for i, rule := range rules {
+		ruleMap, ok := rule.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		// values that are not known yet read as empty; leave those to the API
+		for _, field := range []string{"mode", "urgency", "team_priority"} {
+			if !diff.NewValueKnown(fmt.Sprintf("acknowledgement_timeout_rules.%d.%s", i, field)) {
+				return nil
+			}
+		}
+		mode, _ := ruleMap["mode"].(string)
+		priority, _ := ruleMap["team_priority"].(string)
+		if first, _ := rules[0].(map[string]interface{}); first != nil && mode != first["mode"] {
+			return fmt.Errorf("acknowledgement_timeout_rules[%d]: all rules must use the same mode, got %q and %q", i, first["mode"], mode)
+		}
+		bucket := fmt.Sprintf("urgency %v", ruleMap["urgency"])
+		if mode == ackRuleModePriority {
+			if priority == "" {
+				return fmt.Errorf("acknowledgement_timeout_rules[%d]: team_priority is required when mode is %q", i, ackRuleModePriority)
+			}
+			bucket = "team_priority " + priority
+		} else if priority != "" {
+			return fmt.Errorf("acknowledgement_timeout_rules[%d]: team_priority cannot be set when mode is %q", i, ackRuleModeUrgency)
+		}
+		if seen[bucket] {
+			return fmt.Errorf("acknowledgement_timeout_rules[%d]: %s already has a rule", i, bucket)
+		}
+		seen[bucket] = true
 	}
-	return fmt.Errorf(`team_id of service %[1]s differs from state (state: %[2]s, config: %[3]s) and cannot be changed: Terraform does not move services between teams.
-
-If the service was moved to team %[3]s, remove it from state and import it again under that team:
-  terraform state rm zenduty_services.<name>
-  terraform import zenduty_services.<name> %[3]s/%[1]s
-Do the same for its zenduty_integrations, zenduty_alertrules, zenduty_outgoing_rules and zenduty_alert_grouping_policy. Otherwise set team_id back to %[2]s.`, diff.Id(), oldTeam, newTeamText)
+	return nil
 }
 
 func resourceServices() *schema.Resource {
@@ -45,7 +74,7 @@ func resourceServices() *schema.Resource {
 		UpdateContext: resourceUpdateServices,
 		DeleteContext: resourceDeleteServices,
 		ReadContext:   resourceReadServices,
-		CustomizeDiff: rejectServiceTeamChange,
+		CustomizeDiff: validateServiceAckTimeoutRules,
 		Importer: &schema.ResourceImporter{
 			State: resourceServiceImporter,
 		},
@@ -63,8 +92,8 @@ func resourceServices() *schema.Resource {
 			"team_id": {
 				Type:             schema.TypeString,
 				Required:         true,
-				ForceNew:         true,
 				ValidateDiagFunc: ValidateUUID(),
+				Description:      "unique_id of the team the service belongs to. Changing it moves the service to that team; escalation_policy, sla, team_priority and task_template must then name objects of the new team.",
 			},
 			"description": {
 				Type:     schema.TypeString,
@@ -108,8 +137,45 @@ func resourceServices() *schema.Resource {
 			"acknowledgement_timeout": {
 				Type:         schema.TypeInt,
 				Optional:     true,
-				ValidateFunc: validation.IntAtLeast(0),
-				Description:  "Seconds after which unacknowledged incidents re-trigger. 0 disables the timeout; the backend requires at least 600 seconds when enabled.",
+				ValidateFunc: validation.IntAtLeast(-1),
+				Description:  "Seconds after which unacknowledged incidents re-trigger. 0 disables the timeout and -1 never re-triggers (the default to combine with acknowledgement_timeout_rules); the backend requires at least 600 seconds otherwise.",
+			},
+			"acknowledgement_timeout_rules": {
+				Type:     schema.TypeList,
+				Optional: true,
+				// Computed so that a configuration without these blocks keeps
+				// the rules the service has (for example ones set in the
+				// dashboard) instead of planning their removal.
+				Computed:    true,
+				Description: "Acknowledgement timeouts for incidents of one urgency or one team priority, replacing acknowledgement_timeout for them. All rules use the same mode. With no block, the rules the service has are left untouched; with one or more, the list is authoritative.",
+				Elem: &schema.Resource{
+					Schema: map[string]*schema.Schema{
+						"mode": {
+							Type:         schema.TypeString,
+							Required:     true,
+							ValidateFunc: validation.StringInSlice([]string{ackRuleModeUrgency, ackRuleModePriority}, false),
+							Description:  "What the rule matches on: urgency or priority.",
+						},
+						"urgency": {
+							Type:         schema.TypeInt,
+							Optional:     true,
+							ValidateFunc: validation.IntBetween(0, 1),
+							Description:  "For mode urgency, the urgency the rule applies to: 0 (low, the default) or 1 (high).",
+						},
+						"team_priority": {
+							Type:             schema.TypeString,
+							Optional:         true,
+							ValidateDiagFunc: ValidateUUID(),
+							Description:      "For mode priority, the unique_id of the team priority the rule applies to.",
+						},
+						"timeout": {
+							Type:         schema.TypeInt,
+							Required:     true,
+							ValidateFunc: validation.IntAtLeast(-1),
+							Description:  "Seconds after which unacknowledged incidents re-trigger, or -1 to never re-trigger.",
+						},
+					},
+				},
 			},
 			"status": {
 				Type:     schema.TypeInt,
@@ -161,7 +227,12 @@ func CreateServices(Ctx context.Context, d *schema.ResourceData, m interface{}) 
 	}
 	newService.AutoResolveTimeout = d.Get("auto_resolve_timeout").(int)
 	newService.AcknowledgmentTimeout = d.Get("acknowledgement_timeout").(int)
-	newService.AcknowledgementTimeoutEnabled = newService.AcknowledgmentTimeout > 0
+	// -1 (never re-trigger) is a timeout in effect, 0 is none
+	newService.AcknowledgementTimeoutEnabled = newService.AcknowledgmentTimeout != 0
+	if blocksConfigured(d, "acknowledgement_timeout_rules") {
+		rules := expandServiceAckTimeoutRules(d.Get("acknowledgement_timeout_rules").([]interface{}))
+		newService.AcknowledgementTimeoutRules = &rules
+	}
 	if newService.Collation != 0 && newService.CollationTime == 0 {
 		return nil, fmt.Errorf("collation_time is required when collation is enabled")
 	}
@@ -208,6 +279,23 @@ func resourceUpdateServices(Ctx context.Context, d *schema.ResourceData, m inter
 	if serviceErr != nil {
 		return diag.FromErr(serviceErr)
 
+	}
+
+	if d.HasChange("team_id") {
+		// The move needs the new team's escalation policy (and takes its SLA,
+		// priority and task template) in the same request; the update below
+		// then applies the rest under the new team.
+		oldTeam, _ := d.GetChange("team_id")
+		moveErr := apiclient.Services.MoveService(oldTeam.(string), id, &client.ServiceMove{
+			TargetTeam:       teamID,
+			EscalationPolicy: newService.EscalationPolicy,
+			SLA:              newService.SLA,
+			TeamPriority:     newService.TeamPriority,
+			TaskTemplate:     newService.TaskTemplate,
+		})
+		if moveErr != nil {
+			return diag.FromErr(moveErr)
+		}
 	}
 
 	_, err := apiclient.Services.UpdateService(teamID, id, newService)
@@ -270,6 +358,11 @@ func readServices(Ctx context.Context, d *schema.ResourceData, m interface{}, ch
 	} else {
 		d.Set("acknowledgement_timeout", 0)
 	}
+	if service.AcknowledgementTimeoutRules != nil {
+		if err := d.Set("acknowledgement_timeout_rules", flattenServiceAckTimeoutRules(*service.AcknowledgementTimeoutRules)); err != nil {
+			return diag.FromErr(err)
+		}
+	}
 	d.Set("status", service.Status)
 	d.Set("under_maintenance", service.UnderMaintenance)
 	d.Set("creation_date", service.CreationDate)
@@ -278,6 +371,36 @@ func readServices(Ctx context.Context, d *schema.ResourceData, m interface{}, ch
 		diags = append(diags, warnIfNoActiveGroupingPolicy(apiclient, teamID, id)...)
 	}
 	return diags
+}
+
+func expandServiceAckTimeoutRules(rules []interface{}) []client.ServiceAckTimeoutRule {
+	expanded := make([]client.ServiceAckTimeoutRule, len(rules))
+	for i, rule := range rules {
+		ruleMap := rule.(map[string]interface{})
+		expanded[i] = client.ServiceAckTimeoutRule{Mode: ruleMap["mode"].(string), Timeout: ruleMap["timeout"].(int)}
+		if expanded[i].Mode == ackRuleModePriority {
+			priority := ruleMap["team_priority"].(string)
+			expanded[i].TeamPriority = &priority
+		} else {
+			urgency := ruleMap["urgency"].(int)
+			expanded[i].Urgency = &urgency
+		}
+	}
+	return expanded
+}
+
+func flattenServiceAckTimeoutRules(rules []client.ServiceAckTimeoutRule) []map[string]interface{} {
+	flattened := make([]map[string]interface{}, len(rules))
+	for i, rule := range rules {
+		flattened[i] = map[string]interface{}{"mode": rule.Mode, "timeout": rule.Timeout, "urgency": 0, "team_priority": ""}
+		if rule.Urgency != nil {
+			flattened[i]["urgency"] = *rule.Urgency
+		}
+		if rule.TeamPriority != nil {
+			flattened[i]["team_priority"] = *rule.TeamPriority
+		}
+	}
+	return flattened
 }
 
 func resourceServiceImporter(d *schema.ResourceData, m interface{}) ([]*schema.ResourceData, error) {

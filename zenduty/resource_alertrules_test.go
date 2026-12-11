@@ -133,3 +133,30 @@ func TestFlattenAlertRuleConditions(t *testing.T) {
 		t.Errorf("flattenAlertRuleConditions() = %+v, want %+v", got, want)
 	}
 }
+
+// is_enabled is sent only when the configuration sets it, so a rule switched
+// off in the dashboard is not switched back on by an unrelated update.
+func TestAlertRuleSendsEnabledOnlyWhenConfigured(t *testing.T) {
+	cases := []struct {
+		name  string
+		extra map[string]interface{}
+		want  interface{}
+	}{
+		{"unset", nil, nil},
+		{"disabled", map[string]interface{}{"is_enabled": false}, false},
+		{"enabled", map[string]interface{}{"is_enabled": true}, true},
+	}
+	for _, c := range cases {
+		d := plannedData(t, resourceAlertRules(), nil, testAlertRuleConfig(c.extra))
+		rule, diags := ValidateAncCreateAlertRules(context.Background(), d, nil)
+		if diags.HasError() {
+			t.Fatalf("%s: %v", c.name, diags)
+		}
+		body, _ := json.Marshal(rule)
+		var sent map[string]interface{}
+		json.Unmarshal(body, &sent)
+		if got := sent["is_enabled"]; got != c.want {
+			t.Errorf("%s: is_enabled = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

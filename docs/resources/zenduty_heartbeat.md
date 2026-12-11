@@ -40,6 +40,7 @@ output "backup_ping_url" {
 * `alert_message` (Optional) - Message of the incident raised when the heartbeat expires.
 * `alert_urgency` (Optional)(Number) - Urgency of the incident: `0` low, `1` high. Unset leaves the stored value alone (the API default for a new heartbeat), so a value set in the web console is not overwritten.
 * `ping_type` (Optional)(Number) - `0` for webhook pings to `ping_url` (default), `1` for email pings to `ping_email`.
+* `ping_key_rotation_trigger` (Optional) - Any value. Changing it on an existing heartbeat rotates the ping key: the old `ping_url` and `ping_email` stop working at once and new ones are issued, so update whatever sends the pings in the same change.
 * `email_subject_contains` (Optional) - For email pings, only emails whose subject contains this text count as a ping.
 
 ## Attributes Reference

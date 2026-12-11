@@ -213,3 +213,92 @@ func TestScheduleUpdateSendsEmptyOverrideList(t *testing.T) {
 		t.Errorf("overrides = %#v, want an empty list", patched["overrides"])
 	}
 }
+
+// A standalone override is sent in UTC with its layer, and read back into the
+// configured time zone.
+func TestScheduleOverrideCreateConvertsTimesAndSendsLayer(t *testing.T) {
+	var posted map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		wantPath := "/api/v2/account/teams/" + testUUID + "/schedules/" + testUUID2 + "/overrides/"
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == wantPath:
+			if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
+				t.Errorf("decode POST body: %v", err)
+			}
+			w.Write([]byte(`{"unique_id": "` + testUUID3 + `"}`))
+		case r.Method == http.MethodGet && r.URL.Path == wantPath+testUUID3+"/":
+			w.Write([]byte(`{"unique_id": "` + testUUID3 + `", "name": "cover", "user": "` + testUsername + `",
+				"start_time": "2030-01-01T04:30:00Z", "end_time": "2030-01-02T04:30:00Z", "schedule_layer": "` + testUUID + `"}`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	d := plannedData(t, resourceScheduleOverride(), nil, map[string]interface{}{
+		"team_id": testUUID, "schedule_id": testUUID2, "user": testUsername, "name": "cover",
+		"start_time": "2030-01-01 10:00", "end_time": "2030-01-02 10:00", "time_zone": "Asia/Kolkata",
+		"schedule_layer": testUUID,
+	})
+	if diags := resourceCreateScheduleOverride(context.Background(), d, &Config{Token: "t", BaseURL: server.URL}); diags.HasError() {
+		t.Fatalf("create failed: %v", diags)
+	}
+	want := map[string]interface{}{
+		"name": "cover", "user": testUsername, "schedule_layer": testUUID,
+		"start_time": "2030-01-01T04:30:00Z", "end_time": "2030-01-02T04:30:00Z",
+	}
+	if !reflect.DeepEqual(posted, want) {
+		t.Errorf("posted = %v\nwant %v", posted, want)
+	}
+	if d.Id() != testUUID3 || d.Get("start_time") != "2030-01-01 10:00" || d.Get("end_time") != "2030-01-02 10:00" || d.Get("schedule_layer") != testUUID {
+		t.Errorf("state = id %q start %v end %v layer %v", d.Id(), d.Get("start_time"), d.Get("end_time"), d.Get("schedule_layer"))
+	}
+}
+
+// An inline override always sends its layer, so removing schedule_layer turns
+// it back into a schedule-wide override.
+func TestScheduleInlineOverrideSendsLayer(t *testing.T) {
+	override := func(layer string) map[string]interface{} {
+		o := map[string]interface{}{"name": "cover", "user": testUsername, "start_time": "2030-01-01 10:00", "end_time": "2030-01-02 10:00"}
+		if layer != "" {
+			o["schedule_layer"] = layer
+		}
+		return o
+	}
+	for _, c := range []struct{ configured, want string }{{testUUID3, testUUID3}, {"", ""}} {
+		d := plannedData(t, resourceSchedules(),
+			testScheduleConfig(map[string]interface{}{"overrides": []interface{}{override(testUUID3)}}),
+			testScheduleConfig(map[string]interface{}{"overrides": []interface{}{override(c.configured)}, "name": "renamed"}),
+		)
+		var patched map[string]interface{}
+		server := fakeScheduleAPI(t, `{}`, &patched)
+		if diags := resourceUpdateSchedule(context.Background(), d, &Config{Token: "t", BaseURL: server.URL}); diags.HasError() {
+			t.Fatalf("update failed: %v", diags)
+		}
+		got := patched["overrides"].([]interface{})[0].(map[string]interface{})["schedule_layer"]
+		if got != c.want {
+			t.Errorf("configured layer %q: sent %v, want %q", c.configured, got, c.want)
+		}
+	}
+}
+
+// shift_time_in_dst is sent only when the configuration sets it; otherwise
+// the schedule keeps what it has.
+func TestScheduleSendsDSTOnlyWhenConfigured(t *testing.T) {
+	for _, c := range []struct {
+		extra map[string]interface{}
+		want  interface{}
+	}{{nil, nil}, {map[string]interface{}{"shift_time_in_dst": false}, false}} {
+		d := plannedData(t, resourceSchedules(), nil, testScheduleConfig(c.extra))
+		schedule, diags := createSchedule(context.Background(), d, nil)
+		if diags.HasError() {
+			t.Fatalf("unexpected error: %v", diags)
+		}
+		body, _ := json.Marshal(schedule)
+		var sent map[string]interface{}
+		json.Unmarshal(body, &sent)
+		if got := sent["shift_time_in_dst"]; got != c.want {
+			t.Errorf("config %v: shift_time_in_dst = %v, want %v", c.extra, got, c.want)
+		}
+	}
+}

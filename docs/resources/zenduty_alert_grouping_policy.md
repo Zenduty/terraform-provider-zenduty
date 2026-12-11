@@ -36,7 +36,7 @@ resource "zenduty_alert_grouping_policy" "example_policy" {
 
 ## Argument Reference
 
-* `team_id` (Required, Forces new resource) - The unique_id of the team the service belongs to.
+* `team_id` (Required) - The unique_id of the team the service belongs to. Changes in place when the service is moved to another team.
 * `service_id` (Required, Forces new resource) - The unique_id of the service this policy applies to. The service must have `collation = 3`.
 * `match_mode` (Optional)(Number) - `1` requires only one of the listed fields (`static_fields` and `custom_fields` combined) to match, `2` requires every listed field to match. Defaults to `2`.
 * `static_fields` (Optional)(List of String) - Built-in alert attributes to compare. One or more of `incident_title`, `incident_summary`, `integration`.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/mail"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -258,6 +259,23 @@ func suppressEquivalentJSONObjectDiffs(k, old, new string, d *schema.ResourceDat
 	return suppressEquivalentJSONDiffs(k, old, new, d)
 }
 
+// suppressJSONSubsetDiffs hides the diff when every key the configuration sets
+// already has that value in state. It is for JSON objects the API merges into
+// (the stored object may hold more keys than the configuration names).
+func suppressJSONSubsetDiffs(k, old, new string, d *schema.ResourceData) bool {
+	var have, want map[string]interface{}
+	if json.Unmarshal([]byte(new), &want) != nil || json.Unmarshal([]byte(old), &have) != nil {
+		return false
+	}
+	for key, value := range want {
+		stored, ok := have[key]
+		if !ok || !reflect.DeepEqual(stored, value) {
+			return false
+		}
+	}
+	return true
+}
+
 // localTimeLayout is the YYYY-MM-DD HH:MM wall-clock format resources use.
 const localTimeLayout = "2006-01-02 15:04"
 
@@ -426,6 +444,39 @@ func isSetInConfig(d *schema.ResourceData, key string) bool {
 	}
 	attr := raw.GetAttr(key)
 	return !attr.IsNull() && attr.IsKnown()
+}
+
+// importByUUID accepts an import id that is the unique_id of the object.
+func importByUUID(d *schema.ResourceData, name string) ([]*schema.ResourceData, error) {
+	if !IsValidUUID(d.Id()) {
+		return nil, fmt.Errorf("unexpected format of id (%q), expected <%s>", d.Id(), name)
+	}
+	return []*schema.ResourceData{d}, nil
+}
+
+// importByTeamAndUUID accepts an import id of the form <team_id>/<unique_id>.
+func importByTeamAndUUID(d *schema.ResourceData, name string) ([]*schema.ResourceData, error) {
+	parts := strings.Split(d.Id(), "/")
+	if len(parts) != 2 || !IsValidUUID(parts[0]) || !IsValidUUID(parts[1]) {
+		return nil, fmt.Errorf("unexpected format of id (%q), expected <team_id>/<%s>", d.Id(), name)
+	}
+	d.Set("team_id", parts[0])
+	d.SetId(parts[1])
+	return []*schema.ResourceData{d}, nil
+}
+
+// blocksConfigured reports whether the configuration has any block of the
+// list attribute key. Such attributes are Optional and Computed: with no block
+// the resource leaves what the API holds alone, with one or more the list is
+// authoritative.
+func blocksConfigured(d *schema.ResourceData, key string) bool {
+	raw := d.GetRawConfig()
+	if raw.IsNull() || !raw.IsKnown() {
+		// no raw configuration: go by the planned value
+		return len(d.Get(key).([]interface{})) > 0
+	}
+	blocks := raw.GetAttr(key)
+	return blocks.IsKnown() && !blocks.IsNull() && blocks.LengthInt() > 0
 }
 
 func configuredBool(d *schema.ResourceData, key string) *bool {
