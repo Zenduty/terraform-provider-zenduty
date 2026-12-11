@@ -40,7 +40,7 @@ resource "zenduty_schedules" "exampleschedule" {
 * `name` (Required) - The name of the schedule.
 * `time_zone` (Required) - The time_zone of the schedule. ex: "Asia/Kolkata","UTC"
 * `layers`(Optional) - The layers of the schedule. (see [below for nested schema](#nestedblock--layers))
-* `overrides`(Optional) - The overrides of the schedule. (see [below for nested schema](#nestedblock--overrides))
+* `overrides`(Optional) - The overrides of the schedule. With no `overrides` block, overrides that already exist on the schedule (for example ones created in the dashboard) are left untouched. With one or more blocks the list is authoritative: any override not listed is removed on apply. (see [below for nested schema](#nestedblock--overrides))
 * `description` (Optional) - The description of the schedule.
 * `summary` (Optional) - The summary of the schedule.
 
@@ -80,6 +80,7 @@ layers {
 * `users`(Required) -  Array of username of users. May be empty for a layer with no users.
 * `restriction_type` (Required)(Number) - The restriction_type of the layer. ex: `1` for day, `2` for week ,`0` for default
 * `restrictions`(Optional) - The restrictions of the layer. (see [below for nested schema](#nestedblock--restrictions))
+* `unique_id` (Read-only) - The unique_id of the layer. Updating a schedule keeps its layers: a layer is matched to the existing one with the same `name`, or to the one at the same position when names are empty or repeated.
 
 
 <a id="nestedblock--restrictions"></a>
@@ -159,6 +160,7 @@ overrides {
 * `start_time` (Required) - The start_time of the override. time in YYYY-MM-DD HH:MM.
 * `end_time` (Required) - The end_time of the override. time in YYYY-MM-DD HH:MM.
 * `user` (Required) - The user of the override.
+* `unique_id` (Read-only) - The unique_id of the override.
 
 
 

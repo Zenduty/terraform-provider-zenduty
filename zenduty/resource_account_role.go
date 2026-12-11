@@ -20,6 +20,9 @@ func resourceAccountRole() *schema.Resource {
 		Importer: &schema.ResourceImporter{
 			StateContext: schema.ImportStatePassthroughContext,
 		},
+		CustomizeDiff: func(ctx context.Context, diff *schema.ResourceDiff, m interface{}) error {
+			return validatePermissionKeys(diff, m, func(c *client.PermissionCatalogue) []string { return c.AccountRole })
+		},
 		Schema: map[string]*schema.Schema{
 			"name": {
 				Type:     schema.TypeString,
@@ -50,8 +53,7 @@ func validateAccountRoles(Ctx context.Context, d *schema.ResourceData, m interfa
 
 	newRole.Name = name
 	newRole.Description = description
-	// The permission catalogue grows server-side and there is no endpoint to
-	// fetch it, so unknown values are left to the API to reject.
+	// Unknown values are rejected at plan time (validatePermissionKeys).
 	for _, permission := range permissions {
 		if permission.(string) == "" {
 			return nil, diag.FromErr(errors.New("permission must not be empty"))

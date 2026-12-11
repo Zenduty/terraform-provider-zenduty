@@ -1,6 +1,7 @@
 package zenduty
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -9,7 +10,36 @@ import (
 
 	"github.com/Zenduty/zenduty-go-sdk/client"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 )
+
+// plannedData returns the data a create or update function receives during an
+// apply: prior is the state left by the last read (nil for a create) and
+// config the configuration being applied, so HasChange and GetChange behave
+// as they do for real.
+func plannedData(t *testing.T, r *schema.Resource, prior, config map[string]interface{}) *schema.ResourceData {
+	t.Helper()
+	var state *terraform.InstanceState
+	if prior != nil {
+		seed := r.Data(nil)
+		seed.SetId(testUUID2)
+		for k, v := range prior {
+			if err := seed.Set(k, v); err != nil {
+				t.Fatalf("set %s: %v", k, err)
+			}
+		}
+		state = seed.State()
+	}
+	diff, err := r.Diff(context.Background(), state, terraform.NewResourceConfigRaw(config), nil)
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	d, err := schema.InternalMap(r.Schema).Data(state, diff)
+	if err != nil {
+		t.Fatalf("data: %v", err)
+	}
+	return d
+}
 
 func TestIsValidUUID(t *testing.T) {
 	cases := []struct {

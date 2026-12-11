@@ -54,23 +54,29 @@ func resourceAlertRules() *schema.Resource {
 				ValidateDiagFunc: ValidateUUID(),
 			},
 
+			// The API stores stop, rule_type and position on create and ignores
+			// them on update, so a new value needs a new rule.
 			"stop": {
 				Type:        schema.TypeBool,
 				Optional:    true,
 				Default:     false,
-				Description: "Stop processing further alert rules when this rule matches.",
+				ForceNew:    true,
+				Description: "Stop processing further alert rules when this rule matches. Changing it replaces the rule.",
 			},
 			"rule_type": {
 				Type:         schema.TypeInt,
 				Optional:     true,
 				Computed:     true,
+				ForceNew:     true,
 				ValidateFunc: validation.IntBetween(0, 1),
-				Description:  "0 requires all conditions to match, 1 requires any condition to match.",
+				Description:  "0 requires all conditions to match, 1 requires any condition to match. Changing it replaces the rule.",
 			},
 			"position": {
-				Type:     schema.TypeInt,
-				Optional: true,
-				Computed: true,
+				Type:        schema.TypeInt,
+				Optional:    true,
+				Computed:    true,
+				ForceNew:    true,
+				Description: "Position of the rule. Changing it replaces the rule.",
 			},
 			"conditions": {
 				Type:     schema.TypeList,
@@ -358,6 +364,11 @@ func resourceUpdateAlertRules(Ctx context.Context, d *schema.ResourceData, m int
 	if ruleErr != nil {
 		return ruleErr
 	}
+	// On update the API numbers conditions from their order in the payload
+	// and fails with a server error when a position is sent as well.
+	for i := range newRule.Conditions {
+		newRule.Conditions[i].Position = 0
+	}
 
 	_, err := apiclient.AlertRules.UpdateAlertRule(teamID, serviceID, integrationID, d.Id(), newRule)
 	if err != nil {
@@ -405,8 +416,8 @@ func resourceReadAlertRules(Ctx context.Context, d *schema.ResourceData, m inter
 }
 
 // expandAlertRuleConditions maps config conditions to the API shape. Position
-// is derived from list order because the API reassigns 1..N from payload
-// order on every update.
+// is derived from list order: create stores the position it is sent, and
+// update (which drops it again) reassigns 1..N from payload order.
 func expandAlertRuleConditions(conditions []interface{}) []client.AlertRuleCondition {
 	expanded := make([]client.AlertRuleCondition, len(conditions))
 	for i, condition := range conditions {

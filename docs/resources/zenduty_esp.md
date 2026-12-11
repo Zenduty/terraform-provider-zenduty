@@ -50,7 +50,7 @@ resource "zenduty_esp" "example_esp" {
 
 
 ```
-* `delay` (Optional) (Number) - The delay of the rule in minutes.
+* `delay` (Optional) (Number) - The delay of the rule in minutes. The first rule must have delay `0` and each later rule a greater delay than the one before it; this is checked at plan time.
 * `targets` (see [below for nested schema](#nestedblock--rules--targets))
 
 <a id="nestedblock--rules--targets"></a>
@@ -144,12 +144,12 @@ resource "zenduty_esp" "round_robin" {
 * `description` (Optional) - The description of the escalation policy
 * `summary` (Optional) - The summary of the escalation policy.
 * `rules` (Optional) - The rules of the escalation policy. (see [above for nested schema](#nestedblock--rules))
-* `move_to_next` (Optional) - The move_to_next of the escalation policy.
+* `move_to_next` (Optional) - Move to the next rule when the current rule has nobody to notify. Defaults to `true`, as in the API and the dashboard. Earlier provider versions sent `false` when this was unset, so a policy created without it plans a change to `true`; set `move_to_next = false` to keep the old behaviour.
 * `global_ep` (Optional, Forces new resource) - Create the policy as a global (account-level) escalation policy instead of a team-level one. Defaults to `false`.
 * `repeat_policy` (Optional) (Number) - The number of times to repeat the escalation policy, ranging from `0` to `10`.
 * `assignee_strategy` (Optional) (Number) - How incidents routed to the policy are assigned. `1` (default) notifies every target and leaves the incident unassigned. `2` assigns each new incident to the next target of the first rule in round-robin order ("Assign via Round-Robin" in the web UI).
 * `notify_round_robin_assignee_only` (Optional) (Boolean) - Notify or call only the round-robin assignee instead of every target of the rule ("Notify/Call round-robin assignee only" in the web UI, `call_rr_assignee` in the API). Defaults to `false` and can only be `true` when `assignee_strategy` is `2`.
-* `delay` (Optional) (Number) - The delay of the rule in minutes.
+* `delay` (Optional) (Number) - The delay of the rule in minutes. The first rule must have delay `0` and each later rule a greater delay than the one before it; this is checked at plan time.
 * `targets` (see [above for nested schema](#nestedblock--rules--targets))
 * `target_type` (Optional) (Number) -  values are `1` for schedule `2` for user
 * `target_id` (Optional) (String) -  username of the user to assign. or unique_id of schedule 

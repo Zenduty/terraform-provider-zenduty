@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/mail"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,6 +16,41 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 )
+
+// validatePermissionKeys rejects, at plan time, permissions the API does not
+// know. The API drops such keys without an error, so a typo would otherwise
+// apply cleanly and then show the same diff on every plan. pick selects the
+// catalogue list that applies to the resource. The check is skipped when the
+// catalogue cannot be read: it must never be the reason a plan fails.
+func validatePermissionKeys(diff *schema.ResourceDiff, m interface{}, pick func(*client.PermissionCatalogue) []string) error {
+	config, ok := m.(*Config)
+	if !ok || config == nil || !diff.NewValueKnown("permissions") {
+		return nil
+	}
+	apiclient, err := config.Client()
+	if err != nil {
+		return nil
+	}
+	catalogue, err := apiclient.AccountRole.GetPermissionCatalogue()
+	if err != nil || len(pick(catalogue)) == 0 {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, permission := range pick(catalogue) {
+		known[permission] = true
+	}
+	var unknown []string
+	for _, permission := range diff.Get("permissions").(*schema.Set).List() {
+		if key, _ := permission.(string); !known[key] {
+			unknown = append(unknown, key)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	sort.Strings(unknown)
+	return fmt.Errorf("permissions: unknown permission(s) %s; the API would ignore them", strings.Join(unknown, ", "))
+}
 
 func isJSONString(s string) bool {
 	var js interface{}

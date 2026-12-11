@@ -208,6 +208,9 @@ func resourceReadManintenances(ctx context.Context, d *schema.ResourceData, m in
 	RepeatUntil, RepeatUntilErr := createMaintenanceTimeFormat(maintenance.RepeatUntil, maintenance.TimeZone)
 	if RepeatUntilErr == nil {
 		d.Set("repeat_until", RepeatUntil)
+	} else if maintenance.RepeatUntil == "" {
+		// the recurrence was cleared; do not keep the old end date in state
+		d.Set("repeat_until", "")
 	}
 
 	if timeErr == nil && endTimeErr == nil {

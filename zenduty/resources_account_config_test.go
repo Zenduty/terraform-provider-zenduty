@@ -314,13 +314,35 @@ func TestWorkflowExpandAndFlattenTeams(t *testing.T) {
 }
 
 func TestWebhookConfigurationExpandUsesSet(t *testing.T) {
-	d := resourceWebhookConfiguration().Data(nil)
-	d.Set("url", "https://example.com/hook")
-	d.Set("event", []interface{}{"incident_create", "oncall_change"})
-	d.Set("api_key", "secret")
+	d := plannedData(t, resourceWebhookConfiguration(), nil, map[string]interface{}{
+		"url":     "https://example.com/hook",
+		"event":   []interface{}{"incident_create", "oncall_change"},
+		"api_key": "secret",
+	})
 	config := expandWebhookConfiguration(d)
-	if len(config.Event) != 2 || config.APIKey != "secret" {
+	if len(config.Event) != 2 || config.APIKey == nil || *config.APIKey != "secret" {
 		t.Errorf("config = %+v", config)
+	}
+	// a secret the configuration never set is left out, so the stored one survives
+	if config.AuthSecretKey != nil {
+		t.Errorf("auth_secret_key = %q, want it omitted", *config.AuthSecretKey)
+	}
+}
+
+// Removing a secret from the configuration clears it; an unchanged one is not resent.
+func TestWebhookConfigurationExpandSendsOnlyChangedSecrets(t *testing.T) {
+	event := []interface{}{"incident_create"}
+	d := plannedData(t, resourceWebhookConfiguration(),
+		map[string]interface{}{"url": "https://example.com/hook", "event": event, "api_key": "secret", "auth_secret_key": "signing"},
+		map[string]interface{}{"url": "https://example.com/hook", "event": event, "auth_secret_key": "signing"},
+	)
+
+	config := expandWebhookConfiguration(d)
+	if config.APIKey == nil || *config.APIKey != "" {
+		t.Errorf("api_key = %v, want an empty value sent", config.APIKey)
+	}
+	if config.AuthSecretKey != nil {
+		t.Errorf("auth_secret_key = %q, want it omitted", *config.AuthSecretKey)
 	}
 }
 

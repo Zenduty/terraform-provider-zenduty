@@ -34,7 +34,7 @@ resource "zenduty_member" "example_user" {
 ## Argument Reference
 
 * `team` - (Required) The unique_id of team to add the member to.
-* `user` - (Required) The username of the user to add to the team.
+* `user` - (Required, Forces new resource) The username of the user to add to the team.
 * `role` - (Optional) The role of the user in the team -> manager(role = `1`),user(role = `2`).
 
 ## Import

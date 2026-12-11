@@ -33,8 +33,10 @@ resource "zenduty_account_role" "sre" {
 
 ### Permissions
 
-Permissions are validated by the API rather than the provider, so roles can use
-permissions added to Zenduty after this provider release. Please refer to the
+Permissions are checked at plan time against the list the Zenduty API reports,
+so roles can use permissions added to Zenduty after this provider release, and
+a misspelt permission fails the plan (the API itself would drop it without an
+error). Please refer to the
 following link for detailed documentation https://docs.zenduty.com/rbac
 
 The permissions available at the time of writing are:

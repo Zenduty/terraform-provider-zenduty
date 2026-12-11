@@ -41,7 +41,7 @@ func resourcePostIncidentTasks() *schema.Resource {
 			},
 			"description": {
 				Type:     schema.TypeString,
-				Required: true,
+				Optional: true,
 			},
 			"assigned_to": {
 				Type:     schema.TypeString,

@@ -49,9 +49,13 @@ func resourceUser() *schema.Resource {
 				ValidateDiagFunc: ValidateNonZeroLength(),
 			},
 			"email": {
-				Type:             schema.TypeString,
-				Required:         true,
+				Type:     schema.TypeString,
+				Required: true,
+				// The API changes an email only through the user's own
+				// verification flow, never on update.
+				ForceNew:         true,
 				ValidateDiagFunc: ValidateEmail(),
+				Description:      "Email of the user. It cannot be changed through the API, so a new value plans a replacement.",
 			},
 			"role": {
 				Type:         schema.TypeInt,
@@ -93,10 +97,9 @@ func resourceUpdateUser(ctx context.Context, d *schema.ResourceData, m interface
 	role := d.Get("role").(int)
 	firstName := d.Get("first_name").(string)
 	lastName := d.Get("last_name").(string)
-	email := d.Get("email").(string)
 	apiclient, _ := m.(*Config).Client()
 
-	newUser := &client.UserObj{FirstName: firstName, LastName: lastName, Email: email, Role: role}
+	newUser := &client.UserObj{FirstName: firstName, LastName: lastName, Role: role}
 
 	user, err := apiclient.Users.UpdateUser(d.Id(), newUser)
 	if err != nil {

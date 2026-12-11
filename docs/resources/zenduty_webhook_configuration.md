@@ -31,7 +31,7 @@ resource "zenduty_webhook_configuration" "ops_bus" {
 * `auth_secret_key` (Optional, Sensitive) - Secret used to sign deliveries.
 * `api_key` (Optional, Sensitive) - API key sent with deliveries.
 
-The API never returns `auth_secret_key` and `api_key` (reads return masked values), so the provider keeps the configured values in state and does not detect out-of-band changes to them. Every update sends the configured `filter`, `auth_secret_key` and `api_key`, so removing one from the configuration clears it on the next apply. After an import the secrets are absent from state and configuration: add them before the next apply that touches the webhook, or that apply clears them.
+The API never returns `auth_secret_key` and `api_key` (reads return masked values), so the provider keeps the configured values in state and does not detect out-of-band changes to them. `auth_secret_key` and `api_key` are sent only when their configured value changes: removing one from the configuration clears it on the next apply, and a secret that was never in the configuration (set in the dashboard, or already there before an import) is left as it is. `filter` is sent on every update, so removing it from the configuration clears it.
 
 ## Attributes Reference
 

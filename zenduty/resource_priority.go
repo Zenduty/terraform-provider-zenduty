@@ -69,6 +69,19 @@ func resourceCreatePriority(ctx context.Context, d *schema.ResourceData, m inter
 	if validationerr != nil {
 		return validationerr
 	}
+	// The API answers a create for a name the team already has with the
+	// existing priority, unchanged. Adopting it silently would leave two
+	// owners of one priority, so that case is an error instead.
+	existing, err := apiclient.Priority.GetPriority(team)
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	for _, priority := range existing {
+		// the API's own name lookup is case-insensitive
+		if strings.EqualFold(priority.Name, newpriority.Name) {
+			return diag.Errorf("a priority named %q already exists in team %s (unique_id %s); import it with `terraform import <address> %s/%s` or choose another name", priority.Name, team, priority.UniqueID, team, priority.UniqueID)
+		}
+	}
 	tag, err := apiclient.Priority.CreatePriority(team, newpriority)
 	if err != nil {
 		return diag.FromErr(err)

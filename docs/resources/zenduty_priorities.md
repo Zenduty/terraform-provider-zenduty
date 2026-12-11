@@ -30,7 +30,7 @@ resource "zenduty_priorities" "example_priority" {
 ## Argument Reference
 
 * `team_id` - (Required, Forces new resource) The unique_id of team to create the priority in.
-* `name` - (Required) The name of the priority.
+* `name` - (Required) The name of the priority. It must be unique in the team: creating a priority whose name already exists fails with the id to import.
 * `color` - (Optional) The color of the priority. Validated by the API; the values used by the Zenduty UI are magenta, red, volcano, orange, gold, lime, green, cyan, blue, geekblue and purple.
 * `description` - (Optional) The description of the priority.
 

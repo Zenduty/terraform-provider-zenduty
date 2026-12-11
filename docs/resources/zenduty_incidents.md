@@ -20,8 +20,6 @@ resource "zenduty_incidents" "incident1"{
     title = ""
     summary = ""
     service = ""
-    user= ""
-    escalation_policy=""
 
 }
 
@@ -29,25 +27,25 @@ resource "zenduty_incidents" "incident1"{
 
 ## Argument Reference
 
-All of the fields below except `status` and `urgency` force a new incident when
-changed, since the API does not allow editing them after creation.
+All of the fields below except `status`, `urgency` and `user` force a new incident
+when changed, since the API does not allow editing them after creation.
 
 * `title` (Required, Forces new resource) - The title of the incident.
 * `summary` (Required, Forces new resource) - The summary of the incident.
 * `service` (Required, Forces new resource) - Unique_ID of the service.
-* `user` (Required, Forces new resource) - Username of the user creating the incident. The API never returns this field, so it stays empty on imported incidents.
-* `escalation_policy` (Required, Forces new resource) - unique_id of the escalation policy.
+* `escalation_policy` (Optional, Forces new resource) - unique_id of the escalation policy. Defaults to the escalation policy of the service.
+* `user` (Optional, Deprecated) - Ignored by the API: an incident is created by the owner of the API token. Remove this argument.
 
 ## DataTypes 
 ### Required
-- **escalation_policy** (String)
 - **service** (String)
 - **summary** (String)
 - **title** (String)
-- **user** (String)
 
 ### Optional
 
+- **escalation_policy** (String)
+- **user** (String, Deprecated)
 - **status** (Number)
 - **urgency** (Number)
 

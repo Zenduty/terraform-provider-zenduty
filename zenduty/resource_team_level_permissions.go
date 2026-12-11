@@ -20,6 +20,9 @@ func resourceTeamLevelPermissions() *schema.Resource {
 		Importer: &schema.ResourceImporter{
 			StateContext: schema.ImportStatePassthroughContext,
 		},
+		CustomizeDiff: func(ctx context.Context, diff *schema.ResourceDiff, m interface{}) error {
+			return validatePermissionKeys(diff, m, func(c *client.PermissionCatalogue) []string { return c.Team })
+		},
 		Schema: map[string]*schema.Schema{
 			"team_id": {
 				Type:             schema.TypeString,
@@ -45,8 +48,7 @@ func validateTeamLeveLPermissionss(Ctx context.Context, d *schema.ResourceData, 
 	newPermission := &client.TeamLevelPermissions{}
 	team_id := d.Get("team_id").(string)
 	newPermission.UniqueID = team_id
-	// The permission catalogue grows server-side and there is no endpoint to
-	// fetch it, so unknown values are left to the API to reject.
+	// Unknown values are rejected at plan time (validatePermissionKeys).
 	for _, permission := range permissions {
 		if permission.(string) == "" {
 			return nil, diag.FromErr(errors.New("permission must not be empty"))

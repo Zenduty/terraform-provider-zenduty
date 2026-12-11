@@ -34,20 +34,20 @@ func resourceIncidents() *schema.Resource {
 				ForceNew: true,
 			},
 			"escalation_policy": {
-				Type:     schema.TypeString,
-				Required: true,
-				ForceNew: true,
+				Type: schema.TypeString,
+				// optional in the API, which falls back to the service's policy
+				Optional:    true,
+				Computed:    true,
+				ForceNew:    true,
+				Description: "unique_id of the escalation policy. Defaults to the escalation policy of the service.",
 			},
 			"user": {
-				Type:     schema.TypeString,
-				Required: true,
-				ForceNew: true,
-				// The API treats user as the acting user on create and never
-				// returns it, so an imported incident has no value in state;
-				// suppress that one-sided diff or every import plans a replacement.
-				DiffSuppressFunc: func(k, old, new string, d *schema.ResourceData) bool {
-					return old == "" && d.Id() != ""
-				},
+				Type: schema.TypeString,
+				// The API ignores this field and records the owner of the API
+				// token as the creator, so it neither is required nor forces a
+				// new incident.
+				Optional:   true,
+				Deprecated: "The API ignores user: an incident is created by the owner of the API token. Remove this argument.",
 			},
 			"title": {
 				Type:     schema.TypeString,
